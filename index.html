@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bioluminescent Ocean</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Open Sans', sans-serif;
+            background-color: #000;
+            color: #fff;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+        .controls {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            box-shadow: 0 0 10px rgba(0, 255, 255, 0.7);
+        }
+        .controls label {
+            display: block;
+            margin-bottom: 10px;
+            font-size: 14px;
+        }
+        .controls input[type="range"] {
+            width: 200px;
+            transition: background-color 0.2s ease;
+        }
+        .controls input[type="range"]:hover {
+            cursor: pointer;
+            background-color: rgba(255, 255, 255, 0.1);
+        }
+        .control-value {
+            margin-left: 10px;
+            color: #66CCCC;
+        }
+        .control-button {
+            margin-top: 10px;
+            padding: 5px 10px;
+            background-color: #33CCFF;
+            border: none;
+            border-radius: 5px;
+            color: white;
+            cursor: pointer;
+            transition: background-color 0.2s ease;
+        }
+        .control-button:hover {
+            background-color: #1e9fda;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="bioluminescentCanvas"></canvas>
+
+    <div class="controls" aria-label="Control Panel for Bioluminescent Ocean Simulation">
+        <label>Viscosity: <span id="viscosityValue" class="control-value">0.5</span></label>
+        <input type="range" id="viscositySlider" min="0.1" max="1.0" step="0.1" value="0.5" aria-label="Control viscosity of the fluid" aria-valuemin="0.1" aria-valuemax="1.0" aria-valuenow="0.5">
+
+        <label>Velocity: <span id="velocityValue" class="control-value">1.0</span></label>
+        <input type="range" id="velocitySlider" min="0.5" max="5.0" step="0.1" value="1.0" aria-label="Control velocity of the fluid" aria-valuemin="0.5" aria-valuemax="5.0" aria-valuenow="1.0">
+
+        <label>Wave Frequency: <span id="frequencyValue" class="control-value">10.0</span></label>
+        <input type="range" id="frequencySlider" min="5.0" max="20.0" step="0.5" value="10.0" aria-label="Control wave frequency" aria-valuemin="5.0" aria-valuemax="20.0" aria-valuenow="10.0">
+
+        <button class="control-button" id="restartButton" aria-label="Restart the simulation">Restart</button>
+        <button class="control-button" id="pauseButton" aria-label="Pause or Resume the simulation">Pause</button>
+    </div>
+
+    <script>
+        // WebGL and shader setup
+        const canvas = document.getElementById('bioluminescentCanvas');
+        const gl = canvas.getContext('webgl');
+        if (!gl) {
+            alert('WebGL not supported in this browser.');
+        }
+
+        // Set canvas size
+        const resizeCanvas = () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+        };
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Shader loading utility
+        const loadShader = (type, source) => {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, source);
+            gl.compileShader(shader);
+            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+                console.error(`An error occurred compiling the shaders: ${gl.getShaderInfoLog(shader)}`);
+                gl.deleteShader(shader);
+                return null;
+            }
+            return shader;
+        };
+
+        // Load and compile shaders (placeholder paths)
+        const vertexShaderSource = `
+            attribute vec4 a_position;
+            void main() {
+                gl_Position = a_position;
+            }
+        `;
+        const fragmentShaderSource = `
+            precision highp float;
+            uniform float u_time;
+            uniform vec2 u_resolution;
+            uniform float u_viscosity;
+            uniform float u_velocity;
+            uniform float u_waveFrequency;
+            void main() {
+                vec2 uv = gl_FragCoord.xy / u_resolution.xy;
+                vec2 pos = (uv - 0.5) * 2.0;
+                float lum = sin(u_time * u_velocity + pos.x * u_waveFrequency) * 0.5 + 0.5;
+                lum *= smoothstep(0.1, 0.3, abs(sin(u_time * u_velocity + pos.x * u_waveFrequency)));
+                gl_FragColor = vec4(vec3(lum, lum * 0.8, lum * 0.6) * u_viscosity, 1.0);
+            }
+        `;
+
+        const vertexShader = loadShader(gl.VERTEX_SHADER, vertexShaderSource);
+        const fragmentShader = loadShader(gl.FRAGMENT_SHADER, fragmentShaderSource);
+
+        // Link shaders into a program
+        const program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+            console.error(`Unable to initialize the shader program: ${gl.getProgramInfoLog(program)}`);
+        }
+        gl.useProgram(program);
+
+        // Shader attribute and uniform locations
+        const positionAttributeLocation = gl.getAttribLocation(program, 'a_position');
+        const timeUniformLocation = gl.getUniformLocation(program, 'u_time');
+        const resolutionUniformLocation = gl.getUniformLocation(program, 'u_resolution');
+        const viscosityUniformLocation = gl.getUniformLocation(program, 'u_viscosity');
+        const velocityUniformLocation = gl.getUniformLocation(program, 'u_velocity');
+        const waveFrequencyUniformLocation = gl.getUniformLocation(program, 'u_waveFrequency');
+
+        // Set up geometry (full-screen quad)
+        const positionBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, positionBuffer);
+        const positions = new Float32Array([
+            -1, -1,  
+            1, -1,   
+            -1, 1,   
+            1, 1,    
+        ]);
+        gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+
+        gl.enableVertexAttribArray(positionAttributeLocation);
+        gl.vertexAttribPointer(positionAttributeLocation, 2, gl.FLOAT, false, 0, 0);
+
+        // State variables
+        const state = {
+            time: 0,
+            viscosity: 0.5,
+            velocity: 1.0,
+            waveFrequency: 10.0,
+            isPaused: false
+        };
+
+        // Event listeners for sliders
+        const viscositySlider = document.getElementById('viscositySlider');
+        const velocitySlider = document.getElementById('velocitySlider');
+        const frequencySlider = document.getElementById('frequencySlider');
+        const restartButton = document.getElementById('restartButton');
+        const pauseButton = document.getElementById('pauseButton');
+
+        viscositySlider.addEventListener('input', (e) => {
+            state.viscosity = parseFloat(e.target.value);
+            document.getElementById('viscosityValue').textContent = state.viscosity.toFixed(1);
+        });
+
+        velocitySlider.addEventListener('input', (e) => {
+            state.velocity = parseFloat(e.target.value);
+            document.getElementById('velocityValue').textContent = state.velocity.toFixed(1);
+        });
+
+        frequencySlider.addEventListener('input', (e) => {
+            state.waveFrequency = parseFloat(e.target.value);
+            document.getElementById('frequencyValue').textContent = state.waveFrequency.toFixed(1);
+        });
+
+        restartButton.addEventListener('click', () => {
+            state.time = 0;
+            state.viscosity = 0.5;
+            state.velocity = 1.0;
+            state.waveFrequency = 10.0;
+            viscositySlider.value = state.viscosity;
+            velocitySlider.value = state.velocity;
+            frequencySlider.value = state.waveFrequency;
+            document.getElementById('viscosityValue').textContent = state.viscosity.toFixed(1);
+            document.getElementById('velocityValue').textContent = state.velocity.toFixed(1);
+            document.getElementById('frequencyValue').textContent = state.waveFrequency.toFixed(1);
+        });
+
+        pauseButton.addEventListener('click', () => {
+            state.isPaused = !state.isPaused;
+            pauseButton.textContent = state.isPaused ? 'Resume' : 'Pause';
+        });
+
+        // Animation loop
+        const render = (time) => {
+            if (!state.isPaused) {
+                state.time = time * 0.001; // Convert from milliseconds to seconds
+            }
+
+            gl.uniform1f(timeUniformLocation, state.time);
+            gl.uniform2f(resolutionUniformLocation, canvas.width, canvas.height);
+            gl.uniform1f(viscosityUniformLocation, state.viscosity);
+            gl.uniform1f(velocityUniformLocation, state.velocity);
+            gl.uniform1f(waveFrequencyUniformLocation, state.waveFrequency);
+
+            gl.clearColor(0, 0, 0, 1); // Clear to black
+            gl.clear(gl.COLOR_BUFFER_BIT);
+
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+            requestAnimationFrame(render);
+        };
+
+        requestAnimationFrame(render);
+    </script>
+</body>
+</html>
